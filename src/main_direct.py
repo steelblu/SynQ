@@ -52,6 +52,7 @@ import utils
 from options import Option
 from dataloader import DataLoader
 from trainer_direct import Trainer
+from logit_alignment import ScaledLogitAlignment
 from quantization_utils.quant_modules import QuantAct, QuantLinear, QuantConv2d
 from utils.get_resnet34 import resnet34_get_model
 from pytorchcv.model_provider import get_model as ptcv_get_model
@@ -301,6 +302,7 @@ class ExperimentDesign:
         self.model_teacher = None
         self.optimizer_state = None
         self.trainer = None
+        self.logit_align = None
         self.start_epoch = 0
 
         self.prepare()
@@ -405,6 +407,13 @@ class ExperimentDesign:
             output_device=self.args.local_rank,
             broadcast_buffers=False
             )
+        if self.args.lambda_sla > 0:
+            self.logit_align = DDP(
+                ScaledLogitAlignment(self.args.sla_dim).to(self.args.local_rank),
+                device_ids=[self.args.local_rank],
+                output_device=self.args.local_rank,
+                broadcast_buffers=False
+                )
 
     def _set_trainer(self):
         """
@@ -443,7 +452,8 @@ class ExperimentDesign:
             logger=self.logger,
             opt_type=self.settings.opt_type,
             optimizer_state=self.optimizer_state,
-            run_count=self.start_epoch)
+            run_count=self.start_epoch,
+            logit_align=self.logit_align)
 
     def quantize_model(self, model):
         """
@@ -619,6 +629,9 @@ def main():
     parser.add_argument('--selce', type=bool, default=True, metavar='selce')
     parser.add_argument('--tau_selce', type=float, default=0.5, metavar='tau_selce')
     parser.add_argument('--lambda_ce', type=float, default=5, metavar='lambda_ce')
+    parser.add_argument('--lambda_sla', type=float, default=0, metavar='lambda_sla',
+                        help='weight of the scaled logit alignment loss (0 disables it)')
+    parser.add_argument('--sla_dim', type=int, default=512, metavar='sla_dim')
     parser.add_argument('--d_zero', type=int, default=80, metavar='d_zero')
     parser.add_argument('--calib_centers', type=bool, default=False, metavar='calib_centers')
     parser.add_argument('--save_model', type=bool, default=False, metavar='save_model')

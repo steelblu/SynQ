@@ -52,7 +52,7 @@ class Trainer:
     """
     def __init__(self, model, model_teacher, generator, lr_master_s, lr_master_g,
                  train_loader, test_loader, settings, args, logger, tensorboard_logger=None,
-                 opt_type="SGD", optimizer_state=None, run_count=0):
+                 opt_type="SGD", optimizer_state=None, run_count=0, logit_align=None):
         """
         Initialize the trainer class
         Args:
@@ -70,6 +70,7 @@ class Trainer:
             opt_type: optimizer type
             optimizer_state: optimizer state
             run_count: run count
+            logit_align: scaled logit alignment module, trained with the student
         """
 
         self.settings = settings
@@ -87,6 +88,7 @@ class Trainer:
         self.lr_master_s = lr_master_s
         self.lr_master_g = lr_master_g
         self.opt_type = opt_type
+        self.logit_align = logit_align
 
         if opt_type == "SGD":
             self.optimizer_s = torch.optim.SGD(
@@ -114,6 +116,9 @@ class Trainer:
             )
         else:
             assert False, f"invalid type: {opt_type}"
+
+        if self.logit_align is not None:
+            self.optimizer_s.add_param_group({'params': list(self.logit_align.parameters())})
 
         if optimizer_state is not None:
             self.optimizer_s.load_state_dict(optimizer_state)\
@@ -534,6 +539,10 @@ class Trainer:
                          self.args.lambda_pert * loss_s_perturbed + \
                          self.args.lambda_cam * loss_cam
 
+                if self.logit_align is not None:
+                    loss_sla = self.logit_align(output, output_teacher_batch)
+                    loss_s = loss_s + self.args.lambda_sla * loss_sla
+
                 self.optimizer_s.zero_grad()
                 loss_s.backward()
                 self.optimizer_s.step()
@@ -569,6 +578,8 @@ class Trainer:
                     f"loss CEp: {self.args.lambda_ce * loss_ce_perturbed.item():.2f} "
                     f"loss FAp: {loss_fa_perturbed.item():.2f}"
                 )
+                if self.logit_align is not None:
+                    log_message += f" loss SLA: {self.args.lambda_sla * loss_sla.item():.6f}"
 
             self.logger.info(log_message)
             print(log_message)

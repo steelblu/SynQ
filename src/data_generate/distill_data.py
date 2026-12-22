@@ -50,6 +50,16 @@ def check_path(model_path):
     if not os.path.exists(directory):
         os.makedirs(directory)
 
+def entropy_loss(logits):
+    """
+    Mean entropy of the predictive distributions; minimizing it makes the teacher
+    more confident on the synthetic data.
+    Args:
+        logits: raw logits of shape (batch, classes)
+    """
+    log_prob = F.log_softmax(logits, dim=1)
+    return -(log_prob.exp() * log_prob).sum(dim=1).mean()
+
 def generate_calib_centers(args, teacher_model, beta_ce = 5):
     """
     Generate calibration centers for the teacher model.
@@ -473,6 +483,9 @@ class DistillData:
                     total_loss = 0.4 * (mean_loss + var_loss) + loss_target + 0.02 * lbns_loss
                 else:
                     total_loss = mean_loss + var_loss + loss_target
+
+                if self.args.lambda_ent > 0:
+                    total_loss = total_loss + self.args.lambda_ent * entropy_loss(output)
 
                 print(i, it, 'lr', optimizer.state_dict()['param_groups'][0]['lr'],
                         'mean_loss', mean_loss.item(), 'var_loss',
