@@ -74,6 +74,10 @@ def arg_parse():
                         type=float,
                         default=0.0,
                         help='gamma')
+    parser.add_argument('--lambda_ent',
+                        type=float,
+                        default=0.0,
+                        help='weight of the entropy regularization (0 disables it)')
     parser.add_argument('--save_path_head',
                         type=str,
                         default='',
@@ -89,6 +93,9 @@ def arg_parse():
 
     if arguments.fft:
         arguments.save_path_head = arguments.save_path_head + "_fft"
+
+    if arguments.lambda_ent > 0:
+        arguments.save_path_head = arguments.save_path_head + f"_ent{arguments.lambda_ent}"
     return arguments
 
 

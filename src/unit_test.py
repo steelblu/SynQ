@@ -23,6 +23,7 @@ This code is mainly based on
     - ZeroQ: https://github.com/amirgholami/ZeroQ
     - HAST: https://github.com/lihuantong/HAST
 """
+import math
 import os
 import sys
 import unittest
@@ -31,9 +32,10 @@ import torch
 from torch import nn
 
 from main_direct import Generator
+from logit_alignment import ScaledLogitAlignment
 
 sys.path.append(os.path.join(os.path.dirname(__file__), 'data_generate'))
-from distill_data import check_path, LabelSmoothing, OutputHook, DistillData
+from distill_data import check_path, entropy_loss, LabelSmoothing, OutputHook, DistillData
 
 class DummyOption:
     """
@@ -183,6 +185,49 @@ class TestDistillData(unittest.TestCase):
         labels = torch.randint(0, options.num_classes, (1,))
         output = generator(z, labels)
         self.assertFalse(torch.isnan(output).any())
+
+    def test_entropy_loss(self):
+        """Entropy is log(C) for uniform and near zero for confident predictions."""
+        uniform = entropy_loss(torch.zeros(4, 10))
+        self.assertAlmostEqual(uniform.item(), math.log(10), places=5)
+        confident = entropy_loss(1000.0 * torch.eye(10))
+        self.assertAlmostEqual(confident.item(), 0.0, places=5)
+
+    def test_entropy_loss_descent_raises_confidence(self):
+        """A gradient step on the entropy increases the top-1 probability."""
+        logits = torch.tensor([[2.0, 1.0, 0.0]], requires_grad=True)
+        entropy_loss(logits).backward()
+        updated = logits.detach() - logits.grad
+        self.assertGreater(updated.softmax(1).max().item(), logits.softmax(1).max().item())
+
+    def test_logit_alignment_zero_for_equal_logits(self):
+        """Identical logits have no alignment error."""
+        logits = torch.randn(2, 10)
+        self.assertEqual(ScaledLogitAlignment(16)(logits, logits.clone()).item(), 0.0)
+
+    def test_logit_alignment_detects_shift(self):
+        """A constant shift, invisible to softmax, yields a positive loss."""
+        logits = torch.tensor([[2.0, 4.0, 6.0]])
+        self.assertTrue(torch.allclose(logits.softmax(1), (logits + 10).softmax(1)))
+        self.assertGreater(ScaledLogitAlignment(16)(logits, logits + 10).item(), 0.0)
+
+    def test_logit_alignment_is_squared_norm(self):
+        """The loss sums squared differences per sample and averages over the batch."""
+        module = ScaledLogitAlignment(16)
+        student, teacher = torch.randn(3, 10), torch.randn(3, 10)
+        diff = module.attend(student) - module.attend(teacher)
+        expected = diff.pow(2).flatten(1).sum(1).mean()
+        self.assertAlmostEqual(module(student, teacher).item(), expected.item(), places=4)
+
+    def test_logit_alignment_gradients(self):
+        """The student and the adapter receive gradients, the teacher does not."""
+        module = ScaledLogitAlignment(16)
+        student = torch.randn(2, 10, requires_grad=True)
+        teacher = torch.randn(2, 10, requires_grad=True)
+        module(student, teacher).backward()
+        self.assertGreater(student.grad.abs().sum().item(), 0.0)
+        self.assertIsNone(teacher.grad)
+        self.assertTrue(all(p.grad is not None for p in module.parameters()))
 
 
 if __name__ == '__main__':

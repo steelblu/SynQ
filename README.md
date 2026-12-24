@@ -41,6 +41,12 @@ bash run_imagenet.sh
 
 To run with different settings, modify the config files under `src/config/` or the arguments passed into `src/data_generate/generate_data.py` and `src/main_direct.py`.
 
+### Optional: Confidence-guided Synthesis and Logit Alignment
+Two extensions from [Kim and Bae (ICT Express 2026)](https://doi.org/10.1016/j.icte.2026.03.021) are available. Both are disabled by default.
+
+- `--lambda_ent` in `generate_data.py` adds an entropy regularization to the data generation loss. The paper searches {0.01, 0.025, 0.05, 0.075, 0.1}. `_ent<value>` is appended to `--save_path_head`, so point `generateDataPath` and `generateLabelPath` of the config file to that directory.
+- `--lambda_sla` in `main_direct.py` adds the Scaled Logit Alignment loss. The paper uses 0.05 for ResNet-18 and 0.1 for MobileNetV2, with `--sla_dim 512`.
+
 ### Code Description
 
 This repository is written based on the codes from **ZeroQ** (CVPR '20) \[[Github](https://github.com/amirgholami/ZeroQ)\], **HAST** (CVPR '23) \[[Github](https://github.com/lihuantong/HAST)\], and a PyTorch implementation of Grad-CAM and Grad-CAM++ \[[Github](https://github.com/1Konny/gradcam_plus_plus-pytorch)\].
